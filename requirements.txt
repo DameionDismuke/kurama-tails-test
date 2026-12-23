@@ -2,3 +2,4 @@ google-adk==2.16.1
 litellm==1.114.2
 python-dotenv==1.2.4
 mcp==2.4.1
+pydantic==2.14.4

@@ -1,9 +1,9 @@
-
 import unittest
 
 from kurama.tools import (
     find_shinobi,
-    get_available_shinobi
+    get_available_shinobi,
+    build_squad
 )
 
 
@@ -59,6 +59,56 @@ class TestShinobiTools(unittest.TestCase):
             result["shinobi"][0]["name"], 
             "Sakura"
         )
+
+    def test_medical_support_alias(self):
+        result = find_shinobi("medical support")
+
+        self.assertEqual(result["count"], 1)
+        self.assertEqual(
+            result["shinobi"][0]["name"],
+            "Sakura"
+    )
+
+        
+    def test_valid_squad(self):
+        result = build_squad(
+            ["medical support", "stealth", "strategy"],
+            3
+        )
+
+        self.assertTrue(result["validation_passed"])
+        self.assertEqual(result["actual_size"], 3)
+        self.assertEqual(result["missing_skills"], [])
+
+        names = {
+            ninja["name"]
+            for ninja in result["selected_squad"]
+        }
+
+        self.assertEqual(
+            names,
+            {"Sakura", "Sai", "Shikamaru"}
+        )
+
+
+    def test_squad_missing_capability(self):
+        result = build_squad(
+            ["medical", "teleportation"],
+            3
+        )
+
+        self.assertFalse(result["validation_passed"])
+        self.assertIn(
+            "teleportation",
+            result["missing_skills"]
+        )
+
+    def test_squad_exceeds_availability(self):
+        result = build_squad(["medical"], 10)
+
+        self.assertFalse(result["validation_passed"])
+        self.assertEqual(result["actual_size"], 5)
+    
 
 
 if __name__ == "__main__":

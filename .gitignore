@@ -1,0 +1,40 @@
+
+# Environment and credentials
+.env
+.env.*
+!.env.example
+
+# Virtual environments
+.venv/
+venv/
+
+# Python caches
+__pycache__/
+*.py[cod]
+
+# ADK local storage
+.adk/
+*.db
+*.db-shm
+*.db-wal
+
+# Testing and coverage
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Development environments
+.vscode/
+.idea/
+.DS_Store
+
+# Logs
+*.log
+
+# Local models
+*.gguf
+
+# Original supplied reference project
+/support_agent/
+/run_agent.py
+/adk-guide.md

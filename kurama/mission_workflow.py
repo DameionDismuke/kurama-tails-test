@@ -9,6 +9,9 @@ from google.genai import types
 
 from .tools import build_squad
 from .specialists.strategy_agent import strategy_agent
+from .mission_state import MissionRequest, MissionState
+from .mission_store import MissionStore
+from pydantic import ValidationError
 
 
 async def analyze_strategy(
@@ -61,6 +64,7 @@ async def analyze_strategy(
     return final_response
 
 
+
 async def plan_mission(
     objective: str,
     required_skills: list[str],
@@ -69,57 +73,75 @@ async def plan_mission(
 
     start_time = perf_counter()
 
-    trace = ["mission_received"]
-
-    squad_result = build_squad(
-        required_skills,
-        squad_size
+    request = MissionRequest(
+        objective=objective,
+        required_skills=required_skills,
+        squad_size=squad_size
     )
 
-    trace.append("squad_selection_completed")
+    squad_result = build_squad(
+        request.required_skills,
+        request.squad_size
+    )
 
-    result = {
-        "objective": objective,
-        "squad": squad_result,
-        "strategy": None,
-        "status": "needs_review",
-        "execution_trace": trace
-    }
+    state = MissionState(
+        objective=request.objective,
+        squad=squad_result,
+        execution_trace=[
+            "mission_received",
+            "squad_selection_completed"
+        ]
+    )
 
-    if not squad_result.get("validation_passed", False):
+    if not state.squad.validation_passed:
 
-        trace.append("validation_failed")
-        trace.append("strategy_skipped")
+        state.execution_trace.append(
+            "validation_failed"
+        )
+
+        state.execution_trace.append(
+            "strategy_skipped"
+        )
 
     else:
 
-        trace.append("validation_passed")
-        trace.append("strategy_started")
+        state.execution_trace.append(
+            "validation_passed"
+        )
+
+        state.execution_trace.append(
+            "strategy_started"
+        )
 
         strategy = await analyze_strategy(
-            objective,
-            squad_result
+            state.objective,
+            state.squad.model_dump()
         )
 
         if strategy.strip():
 
-            result["strategy"] = strategy
-            result["status"] = "planning_completed"
+            state.strategy = strategy
+            state.status = "planning_completed"
 
-            trace.append("strategy_completed")
+            state.execution_trace.append(
+                "strategy_completed"
+            )
 
         else:
 
-            result["status"] = "analysis_unavailable"
+            state.status = "analysis_unavailable"
 
-            trace.append("strategy_empty_response")
+            state.execution_trace.append(
+                "strategy_empty_response"
+            )
 
-    result["execution_time_seconds"] = round(
+    state.execution_time_seconds = round(
         perf_counter() - start_time,
         3
     )
 
-    return result
+    return state.model_dump(mode="json")
+
 
 
 async def main():
@@ -142,16 +164,36 @@ async def main():
         default=3
     )
 
+    parser.add_argument(
+    "--save",
+    action="store_true",
+    help="Save mission to persistent history"
+)
+
+    
     args = parser.parse_args()
 
-    result = await plan_mission(
-        args.objective,
-        args.skills,
-        args.size
-    )
+    try:
+
+        result = await plan_mission(
+            args.objective,
+            args.skills,
+            args.size
+        )
+
+    except ValidationError as error:
+
+        parser.error(str(error))
+
+    if args.save:
+
+        store = MissionStore()
+
+        store.save(
+            MissionState.model_validate(result)
+        )
 
     print(json.dumps(result, indent=2))
-
 
 if __name__ == "__main__":
     asyncio.run(main())

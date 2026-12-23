@@ -1,10 +1,10 @@
-
 from google.adk.agents import Agent
 
 from ..config import MODEL
 from ..tools import (
     find_shinobi,
-    get_available_shinobi
+    get_available_shinobi,
+    build_squad
 )
 
 
@@ -32,12 +32,20 @@ squad_agent = Agent(
         - Use only abilities returned by tools.
         - Report missing skills explicitly.
         - Do not invent personnel information.
+        - For requests involving squad composition or
+            multiple required skills, use build_squad.
+        - Pass all required skills and requested squad
+          size in a single tool call.
+        - Preserve the tool's validation result.
+        - Never override missing skills reported by
+          the tool.
 
         Return the selected names, verified skills,
         and any capability gaps.
     """,
     tools=[
         find_shinobi,
-        get_available_shinobi
+        get_available_shinobi,
+        build_squad
     ]
 )

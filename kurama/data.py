@@ -1,4 +1,3 @@
-
 SHINOBI = [
     {
         "name": "Naruto",

@@ -57,6 +57,10 @@ class SquadResult(BaseModel):
 
 class MissionState(BaseModel):
 
+    memory_references: list[str] = Field(
+    default_factory=list
+    )
+
     model_config = ConfigDict(
         validate_assignment=True
     )

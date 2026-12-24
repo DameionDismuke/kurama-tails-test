@@ -11,12 +11,14 @@ from .tools import build_squad
 from .specialists.strategy_agent import strategy_agent
 from .mission_state import MissionRequest, MissionState
 from .mission_store import MissionStore
+from .memory import retrieve_relevant_missions
 from pydantic import ValidationError
 
 
 async def analyze_strategy(
     objective: str,
-    squad_result: dict
+    squad_result: dict,
+    memory_context: list[dict] | None = None
 ) -> str:
 
     runner = InMemoryRunner(
@@ -28,7 +30,8 @@ async def analyze_strategy(
 
     prompt = json.dumps({
         "mission_objective": objective,
-        "verified_squad": squad_result
+        "verified_squad": squad_result,
+        "historical_context": memory_context or []
     })
 
     message = types.Content(
@@ -65,10 +68,13 @@ async def analyze_strategy(
 
 
 
+
 async def plan_mission(
     objective: str,
     required_skills: list[str],
-    squad_size: int = 3
+    squad_size: int = 3,
+    *,
+    memory_store: MissionStore | None = None
 ) -> dict:
 
     start_time = perf_counter()
@@ -109,14 +115,42 @@ async def plan_mission(
             "validation_passed"
         )
 
+        memory_context = []
+
+        if memory_store is not None:
+
+            memory_context = retrieve_relevant_missions(
+                request.required_skills,
+                memory_store
+            )
+
+            state.memory_references = [
+                memory["mission_id"]
+                for memory in memory_context
+            ]
+
+            state.execution_trace.append(
+                "memory_lookup_completed"
+            )
+
         state.execution_trace.append(
             "strategy_started"
         )
 
-        strategy = await analyze_strategy(
-            state.objective,
-            state.squad.model_dump()
-        )
+        if memory_store is not None:
+
+            strategy = await analyze_strategy(
+                state.objective,
+                state.squad.model_dump(),
+                memory_context=memory_context
+            )
+
+        else:
+
+            strategy = await analyze_strategy(
+                state.objective,
+                state.squad.model_dump()
+            )
 
         if strategy.strip():
 
@@ -143,7 +177,6 @@ async def plan_mission(
     return state.model_dump(mode="json")
 
 
-
 async def main():
 
     parser = argparse.ArgumentParser(
@@ -168,17 +201,32 @@ async def main():
     "--save",
     action="store_true",
     help="Save mission to persistent history"
-)
-
+    )
+    
+    parser.add_argument(
+    "--memory",
+    action="store_true",
+    help="Retrieve relevant historical missions"
+    )
+    
     
     args = parser.parse_args()
+
+    store = (
+        MissionStore()
+        if args.memory or args.save
+        else None
+    )
 
     try:
 
         result = await plan_mission(
             args.objective,
             args.skills,
-            args.size
+            args.size,
+            memory_store=(
+                store if args.memory else None
+            )
         )
 
     except ValidationError as error:
@@ -187,13 +235,12 @@ async def main():
 
     if args.save:
 
-        store = MissionStore()
-
         store.save(
             MissionState.model_validate(result)
         )
 
     print(json.dumps(result, indent=2))
+
 
 if __name__ == "__main__":
     asyncio.run(main())

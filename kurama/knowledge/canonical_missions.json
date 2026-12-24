@@ -1,0 +1,113 @@
+[
+    {
+        "mission_id": "CANON-001",
+        "title": "Land of Waves Escort Mission",
+        "series": "Naruto",
+        "era": "Part I",
+        "source_type": "canonical",
+        "objective": "Escort Tazuna to the Land of Waves.",
+        "participants": [
+            "Kakashi",
+            "Naruto",
+            "Sasuke",
+            "Sakura"
+        ],
+        "outcome": "Escort mission completed after unexpected opposition from Zabuza and Haku.",
+        "retrieval_tags": [
+            "combat",
+            "strategy",
+            "reconnaissance"
+        ],
+        "keywords": [
+            "escort",
+            "tazuna",
+            "bridge",
+            "waves",
+            "protection"
+        ],
+        "lessons_inferred": [
+            "Reevaluate mission risk when new intelligence becomes available.",
+            "Prepare contingency plans for unexpected opposition.",
+            "Account for differences in team experience."
+        ],
+        "source_urls": [
+            "https://naruto-official.com/en/news/01_1282",
+            "https://naruto-official.com/en/news/01_1903"
+        ]
+    },
+    {
+        "mission_id": "CANON-002",
+        "title": "Sasuke Retrieval Mission",
+        "series": "Naruto",
+        "era": "Part I",
+        "source_type": "canonical",
+        "objective": "Retrieve Sasuke after his departure from Konoha.",
+        "participants": [
+            "Shikamaru",
+            "Naruto",
+            "Choji",
+            "Neji",
+            "Kiba",
+            "Akamaru"
+        ],
+        "outcome": "The squad failed to retrieve Sasuke. Injured team members returned to Konoha.",
+        "retrieval_tags": [
+            "strategy",
+            "combat",
+            "reconnaissance",
+            "sensory"
+        ],
+        "keywords": [
+            "sasuke",
+            "retrieval",
+            "pursuit",
+            "reinforcement"
+        ],
+        "lessons_inferred": [
+            "Account for incomplete intelligence.",
+            "Include medical and evacuation contingencies.",
+            "Evaluate personnel capacity against mission complexity."
+        ],
+        "source_urls": [
+            "https://naruto-official.com/en/anime/naruto1/list/01_334",
+            "https://naruto-official.com/en/news/01_1296"
+        ]
+    },
+    {
+        "mission_id": "CANON-003",
+        "title": "Kazekage Rescue Mission",
+        "series": "Naruto Shippuden",
+        "era": "Part II",
+        "source_type": "canonical",
+        "objective": "Rescue Gaara following his capture by the Akatsuki.",
+        "participants": [
+            "Kakashi",
+            "Naruto",
+            "Sakura",
+            "Chiyo"
+        ],
+        "outcome": "Gaara was recovered and revived when Chiyo sacrificed her life.",
+        "retrieval_tags": [
+            "medical",
+            "combat",
+            "strategy",
+            "reconnaissance"
+        ],
+        "keywords": [
+            "rescue",
+            "gaara",
+            "kazekage",
+            "kidnapped",
+            "akatsuki"
+        ],
+        "lessons_inferred": [
+            "Include medical capabilities in rescue planning.",
+            "Coordinate with allied villages.",
+            "Account for exceptional recovery requirements and their costs."
+        ],
+        "source_urls": [
+            "https://naruto-official.com/en/news/01_1308",
+            "https://naruto-official.com/en/anime/naruto2/list/01_476"
+        ]
+    }
+]

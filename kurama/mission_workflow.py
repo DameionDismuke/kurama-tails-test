@@ -12,13 +12,15 @@ from .specialists.strategy_agent import strategy_agent
 from .mission_state import MissionRequest, MissionState
 from .mission_store import MissionStore
 from .memory import retrieve_relevant_missions
+from .knowledge_base import retrieve_canonical_missions
 from pydantic import ValidationError
 
 
 async def analyze_strategy(
     objective: str,
     squad_result: dict,
-    memory_context: list[dict] | None = None
+    memory_context: list[dict] | None = None,
+    canonical_context: list[dict] | None = None
 ) -> str:
 
     runner = InMemoryRunner(
@@ -31,7 +33,8 @@ async def analyze_strategy(
     prompt = json.dumps({
         "mission_objective": objective,
         "verified_squad": squad_result,
-        "historical_context": memory_context or []
+        "historical_context": memory_context or [],
+        "canonical_context": canonical_context or []
     })
 
     message = types.Content(
@@ -74,7 +77,8 @@ async def plan_mission(
     required_skills: list[str],
     squad_size: int = 3,
     *,
-    memory_store: MissionStore | None = None
+    memory_store: MissionStore | None = None,
+    use_knowledge: bool = False
 ) -> dict:
 
     start_time = perf_counter()
@@ -133,24 +137,46 @@ async def plan_mission(
                 "memory_lookup_completed"
             )
 
+        
+        strategy_kwargs = {}
+
+        if memory_store is not None:
+
+            strategy_kwargs["memory_context"] = (
+                memory_context
+            )
+
+        if use_knowledge:
+
+            canonical_context = (
+                retrieve_canonical_missions(
+                    request.objective,
+                    request.required_skills
+                )
+            )
+
+            state.knowledge_references = [
+                record["mission_id"]
+                for record in canonical_context
+            ]
+
+            state.execution_trace.append(
+                "knowledge_lookup_completed"
+            )
+
+            strategy_kwargs["canonical_context"] = (
+                canonical_context
+            )
+
         state.execution_trace.append(
             "strategy_started"
         )
 
-        if memory_store is not None:
-
-            strategy = await analyze_strategy(
-                state.objective,
-                state.squad.model_dump(),
-                memory_context=memory_context
-            )
-
-        else:
-
-            strategy = await analyze_strategy(
-                state.objective,
-                state.squad.model_dump()
-            )
+        strategy = await analyze_strategy(
+            state.objective,
+            state.squad.model_dump(),
+            **strategy_kwargs
+        )
 
         if strategy.strip():
 
@@ -181,6 +207,12 @@ async def main():
 
     parser = argparse.ArgumentParser(
         description="KURAMA Mission Planner"
+    )
+
+    parser.add_argument(
+    "--knowledge",
+    action="store_true",
+    help="Retrieve canonical Naruto missions"
     )
 
     parser.add_argument("--objective", required=True)
@@ -226,7 +258,8 @@ async def main():
             args.size,
             memory_store=(
                 store if args.memory else None
-            )
+            ),
+            use_knowledge=args.knowledge
         )
 
     except ValidationError as error:

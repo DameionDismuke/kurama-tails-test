@@ -53,7 +53,7 @@ class TestMemory(
 
         exact = self.save_mission(
             "Rescue mission",
-            ["medical", "stealth"]
+            ["medical", "steal"]
         )
 
         self.save_mission(

@@ -14,6 +14,7 @@ from .mission_store import MissionStore
 from .memory import retrieve_relevant_missions
 from .knowledge_base import retrieve_canonical_missions
 from .vector_search import retrieve_semantic_missions
+from .hybrid_search import retrieve_hybrid_missions
 from pydantic import ValidationError
 
 
@@ -80,7 +81,8 @@ async def plan_mission(
     *,
     memory_store: MissionStore | None = None,
     use_knowledge: bool = False,
-    use_semantic: bool = False
+    use_semantic: bool = False,
+    use_hybrid: bool = False
 ) -> dict:
 
     start_time = perf_counter()
@@ -148,9 +150,25 @@ async def plan_mission(
                 memory_context
             )
     
-        if use_knowledge or use_semantic:
+        
+        if use_knowledge or use_semantic or use_hybrid:
 
-            if use_semantic:
+            if use_hybrid:
+
+                canonical_context = (
+                    await asyncio.to_thread(
+                        retrieve_hybrid_missions,
+                        request.objective,
+                        request.required_skills,
+                        limit=2
+                    )
+                )
+
+                state.execution_trace.append(
+                    "hybrid_lookup_completed"
+                )
+
+            elif use_semantic:
 
                 canonical_context = (
                     await asyncio.to_thread(
@@ -229,6 +247,12 @@ async def main():
     )
 
     parser.add_argument(
+        "--hybrid",
+        action="store_true",
+        help="Use combined lexical and semantic retrieval"
+    )
+
+    parser.add_argument(
         "--semantic",
         action="store_true",
         help="Use local embedding-based retrieval"
@@ -285,7 +309,8 @@ async def main():
                 store if args.memory else None
             ),
             use_knowledge=args.knowledge,
-            use_semantic=args.semantic
+            use_semantic=args.semantic,
+            use_hybrid=args.hybrid
         )
 
     except ValidationError as error:

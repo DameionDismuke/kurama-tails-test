@@ -13,6 +13,7 @@ from .mission_state import MissionRequest, MissionState
 from .mission_store import MissionStore
 from .memory import retrieve_relevant_missions
 from .knowledge_base import retrieve_canonical_missions
+from .vector_search import retrieve_semantic_missions
 from pydantic import ValidationError
 
 
@@ -78,7 +79,8 @@ async def plan_mission(
     squad_size: int = 3,
     *,
     memory_store: MissionStore | None = None,
-    use_knowledge: bool = False
+    use_knowledge: bool = False,
+    use_semantic: bool = False
 ) -> dict:
 
     start_time = perf_counter()
@@ -145,15 +147,32 @@ async def plan_mission(
             strategy_kwargs["memory_context"] = (
                 memory_context
             )
+    
+        if use_knowledge or use_semantic:
 
-        if use_knowledge:
+            if use_semantic:
 
-            canonical_context = (
-                retrieve_canonical_missions(
-                    request.objective,
-                    request.required_skills
+                canonical_context = (
+                    await asyncio.to_thread(
+                        retrieve_semantic_missions,
+                        request.objective,
+                        request.required_skills,
+                        limit=2
+                    )
                 )
-            )
+
+                state.execution_trace.append(
+                    "semantic_lookup_completed"
+                )
+
+            else:
+
+                canonical_context = (
+                    retrieve_canonical_missions(
+                        request.objective,
+                        request.required_skills
+                    )
+                )
 
             state.knowledge_references = [
                 record["mission_id"]
@@ -210,9 +229,15 @@ async def main():
     )
 
     parser.add_argument(
-    "--knowledge",
-    action="store_true",
-    help="Retrieve canonical Naruto missions"
+        "--semantic",
+        action="store_true",
+        help="Use local embedding-based retrieval"
+    )
+
+    parser.add_argument(
+        "--knowledge",
+        action="store_true",
+        help="Retrieve canonical Naruto missions"
     )
 
     parser.add_argument("--objective", required=True)
@@ -259,7 +284,8 @@ async def main():
             memory_store=(
                 store if args.memory else None
             ),
-            use_knowledge=args.knowledge
+            use_knowledge=args.knowledge,
+            use_semantic=args.semantic
         )
 
     except ValidationError as error:

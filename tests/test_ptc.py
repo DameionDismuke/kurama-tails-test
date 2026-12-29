@@ -87,7 +87,12 @@ class TestPTC(unittest.IsolatedAsyncioTestCase):
 
         self.session.call_tool.side_effect = [
             self.tool_result({
-                "validation_passed": True
+                "validation_passed": True,
+                "covered_skills": [
+                    "medical",
+                    "stealth",
+                    "strategy"
+                ]
             }),
             self.tool_result({
                 "missions": [

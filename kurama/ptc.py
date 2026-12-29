@@ -18,20 +18,14 @@ from pydantic import (
     ConfigDict,
     Field,
     StringConstraints,
-    model_validator
+    model_validator,
+    StrictBool,
+    StrictInt,
 )
 
 
 MAX_STEPS = 6
 MAX_RESULT_CHARS = 32000
-
-ALLOWED_TOOLS = frozenset({
-    "find_shinobi",
-    "get_available_shinobi",
-    "build_squad",
-    "search_knowledge"
-})
-
 
 VariableName = Annotated[
     str,
@@ -150,14 +144,38 @@ def resolve_arguments(
 
     return resolved
 
-
 class Condition(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
     variable: VariableName
     field: VariableName
-    equals: bool = Field(default=True, strict=True)
+
+    operator: Literal[
+        "eq",
+        "ne",
+        "gt",
+        "gte",
+        "lt",
+        "lte"
+    ] = "eq"
+
+    equals: StrictBool | StrictInt = True
+
+    @model_validator(mode="after")
+    def validate_operator(self):
+
+        if self.operator not in ("eq", "ne"):
+
+            if type(self.equals) is not int:
+
+                raise ValueError(
+                    "Numeric comparisons require "
+                    "an integer comparison value."
+                )
+
+        return self
+
 
 
 class ToolStep(BaseModel):
@@ -240,12 +258,90 @@ class ToolProgram(BaseModel):
 
         return self
 
+
+def evaluate_condition(
+    condition: Condition,
+    variables: dict
+) -> bool:
+
+    value = resolve_reference(
+        [condition.variable, condition.field],
+        variables
+    )
+
+    expected = condition.equals
+
+    if type(value) is not type(expected):
+
+        raise ValueError(
+            "Condition operands must have "
+            "matching types."
+        )
+
+    match condition.operator:
+
+        case "eq":
+            return value == expected
+
+        case "ne":
+            return value != expected
+
+        case "gt":
+            return value > expected
+
+        case "gte":
+            return value >= expected
+
+        case "lt":
+            return value < expected
+
+        case "lte":
+            return value <= expected
+
+        case _:
+            raise ValueError(
+                "Unsupported condition operator."
+            )
+
     
+
+def step_dependencies(
+    step: ToolStep
+) -> set[str]:
+
+    dependencies = set()
+
+    if step.when is not None:
+
+        dependencies.add(
+            step.when.variable
+        )
+
+    for value in step.arguments.values():
+
+        path = reference_path(value)
+
+        if path is not None:
+
+            dependencies.add(path[0])
+
+    return dependencies
+
+MAX_CONCURRENCY = 3
+
+CONCURRENT_TOOLS = frozenset({
+    "find_shinobi",
+    "get_available_shinobi",
+    "build_squad"
+})
+
+
 async def execute_program(
     program: ToolProgram,
     session,
     *,
-    profile: str = "default"
+    profile: str = "default",
+    parallel: bool = False
 ) -> dict:
 
     program = ToolProgram.model_validate(
@@ -258,8 +354,56 @@ async def execute_program(
 
     variables = {}
     trace = []
+    settled = set()
+
     tool_calls = 0
     total_result_chars = 0
+    wave_count = 0
+
+    dependencies = {
+        step.save_as: step_dependencies(step)
+        for step in program.steps
+    }
+
+    pending = list(program.steps)
+
+    async def invoke_tool(step, arguments):
+
+        call_started = perf_counter()
+
+        result = await session.call_tool(
+            step.tool,
+            arguments=arguments
+        )
+
+        if result.is_error:
+
+            raise RuntimeError(
+                f"MCP tool failed: {step.tool}"
+            )
+
+        data = result.structured_content
+
+        if not isinstance(data, dict):
+
+            raise ValueError(
+                "Expected structured MCP result."
+            )
+
+        result_chars = len(json.dumps(data))
+
+        if result_chars > MAX_RESULT_CHARS:
+
+            raise ValueError(
+                "Tool result exceeds size budget."
+            )
+
+        duration = round(
+            perf_counter() - call_started,
+            3
+        )
+
+        return data, result_chars, duration
 
     async with asyncio.timeout(90):
 
@@ -306,141 +450,179 @@ async def execute_program(
                     step.arguments
                 )
 
-        # Phase 2: Controlled execution
+        # Phase 2: Dependency-aware scheduling
 
-        for step in program.steps:
+        while pending:
 
-            # Evaluate conditional instructions
+            ready = [
+                step
+                for step in pending
+                if dependencies[
+                    step.save_as
+                ].issubset(settled)
+            ]
 
-            if step.when is not None:
+            if not ready:
 
-                condition = step.when
-
-                previous = variables.get(
-                    condition.variable
+                raise RuntimeError(
+                    "Unresolved program dependencies."
                 )
 
-                if previous is None:
+            # Sequential execution remains the default.
+
+            batch = [ready[0]]
+
+            if (
+                parallel
+                and ready[0].tool in CONCURRENT_TOOLS
+            ):
+
+                for candidate in ready[1:]:
+
+                    if len(batch) >= MAX_CONCURRENCY:
+                        break
+
+                    if candidate.tool not in CONCURRENT_TOOLS:
+                        break
+
+                    batch.append(candidate)
+
+            wave_count += 1
+            prepared = []
+
+            # Resolve conditions and arguments
+            # before launching the current batch.
+
+            for step in batch:
+
+                pending.remove(step)
+
+                skip_reason = None
+
+                if step.when is not None:
+
+                    if step.when.variable not in variables:
+
+                        skip_reason = "dependency_skipped"
+
+                    elif not evaluate_condition(
+                        step.when,
+                        variables
+                    ):
+
+                        skip_reason = "condition_not_met"
+
+                if skip_reason is not None:
 
                     trace.append({
                         "tool": step.tool,
+                        "variable": step.save_as,
                         "status": "skipped",
-                        "reason": "dependency_skipped"
+                        "reason": skip_reason,
+                        "wave": wave_count
                     })
+
+                    settled.add(step.save_as)
 
                     continue
 
-                value = previous.get(
-                    condition.field
+                resolved_arguments = resolve_arguments(
+                    step.arguments,
+                    variables
                 )
 
-                if type(value) is not bool:
+                if (
+                    len(json.dumps(resolved_arguments))
+                    > MAX_ARGUMENT_CHARS
+                ):
 
                     raise ValueError(
-                        "Condition field must "
-                        "contain a Boolean."
+                        "Resolved arguments exceed size budget."
                     )
 
-                if value != condition.equals:
+                validated_arguments = validate_arguments(
+                    step.tool,
+                    resolved_arguments
+                )
 
-                    trace.append({
-                        "tool": step.tool,
-                        "status": "skipped",
-                        "reason": "condition_not_met"
-                    })
+                prepared.append(
+                    (step, validated_arguments)
+                )
 
-                    continue
+            # Phase 3: Execute the prepared batch
 
-            # Enforce execution budget
+            if not prepared:
+                continue
 
-            if tool_calls >= MAX_STEPS:
+            if tool_calls + len(prepared) > MAX_STEPS:
 
                 raise RuntimeError(
                     "Tool call budget exceeded."
                 )
 
-            # Resolve runtime references
+            tool_calls += len(prepared)
 
-            resolved_arguments = resolve_arguments(
-                step.arguments,
-                variables
+            results = await asyncio.gather(
+                *[
+                    invoke_tool(step, arguments)
+                    for step, arguments in prepared
+                ],
+                return_exceptions=True
+            )
+
+            # Fail the wave before publishing
+            # any of its results.
+
+            for result in results:
+
+                if isinstance(result, BaseException):
+
+                    raise result
+
+            wave_result_chars = sum(
+                result[1]
+                for result in results
             )
 
             if (
-                len(json.dumps(resolved_arguments))
-                > MAX_ARGUMENT_CHARS
+                total_result_chars + wave_result_chars
+                > MAX_TOTAL_RESULT_CHARS
             ):
-
-                raise ValueError(
-                    "Resolved arguments exceed size budget."
-                )
-
-            # Validate resolved arguments
-
-            validated_arguments = validate_arguments(
-                step.tool,
-                resolved_arguments
-            )
-
-            # Invoke the MCP tool
-
-            result = await session.call_tool(
-                step.tool,
-                arguments=validated_arguments
-            )
-
-            tool_calls += 1
-
-            if result.is_error:
-
-                raise RuntimeError(
-                    f"MCP tool failed: {step.tool}"
-                )
-
-            data = result.structured_content
-
-            if not isinstance(data, dict):
-
-                raise ValueError(
-                    "Expected structured MCP result."
-                )
-
-            # Enforce result budgets
-
-            result_chars = len(json.dumps(data))
-
-            if result_chars > MAX_RESULT_CHARS:
-
-                raise ValueError(
-                    "Tool result exceeds size budget."
-                )
-
-            total_result_chars += result_chars
-
-            if total_result_chars > MAX_TOTAL_RESULT_CHARS:
 
                 raise ValueError(
                     "Cumulative result budget exceeded."
                 )
 
-            # Store intermediate results
+            total_result_chars += wave_result_chars
 
-            variables[step.save_as] = data
+            # Phase 4: Publish completed results
 
-            # Record execution metadata
+            for (step, _), result in zip(
+                prepared,
+                results
+            ):
 
-            trace.append({
-                "tool": step.tool,
-                "status": "completed",
-                "variable": step.save_as,
-                "argument_references": [
-                    value["$ref"]
-                    for value in step.arguments.values()
-                    if reference_path(value) is not None
-                ]
-            })
+                data, result_chars, duration = result
 
-    # Phase 3: Return selected results
+                variables[step.save_as] = data
+
+                settled.add(step.save_as)
+
+                trace.append({
+                    "tool": step.tool,
+                    "variable": step.save_as,
+                    "status": "completed",
+                    "wave": wave_count,
+                    "duration_seconds": duration,
+                    "result_chars": result_chars,
+                    "argument_references": [
+                        value["$ref"]
+                        for value in step.arguments.values()
+                        if reference_path(value) is not None
+                    ]
+                })
+
+    # Phase 5: Return selected results
 
     return {
         "status": "completed",
@@ -452,10 +634,13 @@ async def execute_program(
         "execution_trace": trace,
         "tool_calls": tool_calls,
         "permission_profile": profile,
+        "execution_mode": (
+            "parallel" if parallel else "sequential"
+        ),
+        "execution_waves": wave_count,
         "total_result_chars": total_result_chars,
         "execution_time_seconds": round(
             perf_counter() - started,
             3
         )
     }
-

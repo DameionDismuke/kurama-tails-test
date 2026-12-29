@@ -35,15 +35,25 @@ pipeline {
             }
         }
 
+        
         stage('Prepare Environment') {
             steps {
+                script {
+                    env.PYTHON_BIN = params.PYTHON_BIN?.trim() ?: 'python3.12'
+                }
+
                 sh '''
+                    echo "Using Python: $PYTHON_BIN"
+
                     "$PYTHON_BIN" --version
+
                     "$PYTHON_BIN" -m venv .venv
+
                     .venv/bin/python --version
                 '''
             }
         }
+
 
         stage('Install Dependencies') {
             steps {

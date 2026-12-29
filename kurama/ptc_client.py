@@ -6,6 +6,7 @@ import sys
 
 
 from pathlib import Path
+from statistics import median
 from urllib.request import Request, urlopen
 
 from mcp import ClientSession, StdioServerParameters
@@ -89,7 +90,15 @@ Rules:
 - Use unique save_as variable names.
 - Use exact tool argument names and types.
 - Conditions may reference earlier results only.
-- Conditions must compare Boolean fields.
+- Conditions may compare Boolean or integer fields.
+- Boolean conditions support eq and ne.
+- Integer conditions support eq, ne, gt, gte, lt, lte.
+- The equals property contains the comparison value.
+- Example: {"variable": "history", "field": "count",
+  "operator": "gt", "equals": 0}
+- Use runtime references for dependent operations.
+- Independent operations may execute concurrently.
+- Do not assume execution order without a dependency.
 - When squad validation is required, condition
   subsequent knowledge retrieval on the
   validation_passed field.
@@ -203,6 +212,23 @@ def demo_program(valid: bool = True) -> ToolProgram:
     })
 
 
+def parallel_demo_program() -> ToolProgram:
+
+    program = demo_program().model_dump()
+
+    program["steps"].insert(
+        1,
+        {
+            "tool": "get_available_shinobi",
+            "arguments": {},
+            "save_as": "roster"
+        }
+    )
+
+    program["output"].append("roster")
+
+    return ToolProgram.model_validate(program)
+
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -210,6 +236,103 @@ OLLAMA_URL = os.getenv(
     "OLLAMA_API_BASE",
     "http://localhost:11434"
 ).rstrip("/")
+
+
+async def benchmark_execution(
+    program,
+    session,
+    profile="default",
+    repeats=5
+):
+
+    measurements = {
+        "sequential": [],
+        "parallel": []
+    }
+
+    # Warm up both execution paths.
+
+    baseline = await execute_program(
+        program,
+        session,
+        profile=profile
+    )
+
+    await execute_program(
+        program,
+        session,
+        profile=profile,
+        parallel=True
+    )
+
+    for index in range(repeats):
+
+        modes = (
+            [False, True]
+            if index % 2 == 0
+            else [True, False]
+        )
+
+        for parallel in modes:
+
+            result = await execute_program(
+                program,
+                session,
+                profile=profile,
+                parallel=parallel
+            )
+
+            if result["output"] != baseline["output"]:
+
+                raise ValueError(
+                    "Benchmark outputs differ."
+                )
+
+            if (
+                result["tool_calls"]
+                != baseline["tool_calls"]
+            ):
+
+                raise ValueError(
+                    "Benchmark tool counts differ."
+                )
+
+            name = (
+                "parallel"
+                if parallel
+                else "sequential"
+            )
+
+            measurements[name].append(
+                result["execution_time_seconds"]
+            )
+
+    sequential = median(
+        measurements["sequential"]
+    )
+
+    parallel = median(
+        measurements["parallel"]
+    )
+
+    reduction = (
+        round(
+            (1 - parallel / sequential) * 100,
+            2
+        )
+        if sequential > 0
+        else None
+    )
+
+    return {
+        "repeats_per_mode": repeats,
+        "measurements": measurements,
+        "sequential_median_seconds": sequential,
+        "parallel_median_seconds": parallel,
+        "latency_reduction_percent": reduction,
+        "equivalent_outputs": True,
+        "tool_calls_per_run": baseline["tool_calls"]
+    }
 
 
 async def main():
@@ -226,7 +349,7 @@ async def main():
 
     group.add_argument(
         "--demo",
-        choices=["valid", "invalid"]
+        choices=["valid", "invalid", "parallel"]
     )
 
     parser.add_argument(
@@ -246,11 +369,35 @@ async def main():
         help="Trusted PTC tool permission profile"
     )
 
+    parser.add_argument(
+        "--parallel",
+        action="store_true",
+        help="Enable dependency-aware concurrency"
+    )
+
+   
+    parser.add_argument(
+        "--benchmark",
+        action="store_true"
+    )
+
     args = parser.parse_args()
+
+    if args.benchmark and (
+        args.demo != "parallel"
+        or args.program_only
+        or args.summarize
+    ):
+
+        parser.error(
+            "--benchmark requires --demo parallel "
+            "without --program-only or --summarize"
+        )
 
     allowed_tools = get_allowed_tools(
         args.profile
     )
+
 
     objective = (
         args.request
@@ -284,11 +431,15 @@ async def main():
                 if tool.name in allowed_tools
             ]
 
-            if args.demo:
+            if args.demo == "parallel":
+
+                program = parallel_demo_program()
+
+            elif args.demo:
 
                 program = demo_program(
                     valid=args.demo == "valid"
-                )
+            )
 
             else:
 
@@ -308,11 +459,26 @@ async def main():
 
             if args.program_only:
                 return
+            
+            if args.benchmark:
+
+                report = await benchmark_execution(
+                    program,
+                    session,
+                    profile=args.profile
+                )
+
+                print("\nPTC BENCHMARK:")
+
+                print(json.dumps(report, indent=2))
+
+                return
 
             result = await execute_program(
                 program,
                 session,
-                profile=args.profile
+                profile=args.profile,
+                parallel=args.parallel
             )
 
     print("\nPTC EXECUTION RESULT:")

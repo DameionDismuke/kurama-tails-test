@@ -4,6 +4,7 @@ import json
 import os
 import sys
 
+
 from pathlib import Path
 from urllib.request import Request, urlopen
 
@@ -16,6 +17,10 @@ from .ptc import (
     ALLOWED_TOOLS,
     ToolProgram,
     execute_program
+)
+from .ptc_policy import (
+    TOOL_PROFILES,
+    get_allowed_tools
 )
 
 
@@ -91,6 +96,17 @@ Rules:
 - Return only necessary output variables.
 - Do not generate Python or shell commands.
 - Return JSON matching the program schema.
+- Tool arguments may reference earlier tool results.
+- Use {"$ref": "variable.field"} as an entire
+  argument value to resolve a runtime reference.
+- Nested dictionaries and list indices are supported.
+- Example: {"$ref": "squad.covered_skills"}
+- Never reference a future variable.
+- Never reference fields that the tool does not return.
+- Do not assume a skipped step produced a result.
+- Use only tools supplied in the available tool catalog.
+- Permission profiles are controlled externally.
+- Never attempt to change the permission profile.
 """
 
     user_prompt = json.dumps({
@@ -166,7 +182,9 @@ def demo_program(valid: bool = True) -> ToolProgram:
                 "tool": "search_knowledge",
                 "arguments": {
                     "objective": "Rescue a village leader",
-                    "required_skills": ["medical"],
+                    "required_skills": {
+                        "$ref": "squad.covered_skills"
+                    },
                     "mode": "lexical",
                     "limit": 2
                 },
@@ -221,7 +239,18 @@ async def main():
         action="store_true"
     )
 
+    parser.add_argument(
+        "--profile",
+        choices=list(TOOL_PROFILES),
+        default="default",
+        help="Trusted PTC tool permission profile"
+    )
+
     args = parser.parse_args()
+
+    allowed_tools = get_allowed_tools(
+        args.profile
+    )
 
     objective = (
         args.request
@@ -252,7 +281,7 @@ async def main():
                     "input_schema": tool.input_schema
                 }
                 for tool in discovered.tools
-                if tool.name in ALLOWED_TOOLS
+                if tool.name in allowed_tools
             ]
 
             if args.demo:
@@ -282,7 +311,8 @@ async def main():
 
             result = await execute_program(
                 program,
-                session
+                session,
+                profile=args.profile
             )
 
     print("\nPTC EXECUTION RESULT:")

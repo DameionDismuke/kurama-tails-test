@@ -1,0 +1,110 @@
+{
+    "version": "1.0.0",
+    "retrieval_cases": [
+        {
+            "id": "RET-001",
+            "category": "keyword",
+            "objective": "Escort Tazuna to protect the bridge builder.",
+            "required_skills": ["combat", "strategy"],
+            "relevant_ids": ["CANON-001"]
+        },
+        {
+            "id": "RET-002",
+            "category": "keyword",
+            "objective": "Retrieve Sasuke after his departure from Konoha.",
+            "required_skills": ["sensory", "strategy"],
+            "relevant_ids": ["CANON-002"]
+        },
+        {
+            "id": "RET-003",
+            "category": "keyword",
+            "objective": "Rescue Gaara from the Akatsuki.",
+            "required_skills": ["medical", "strategy"],
+            "relevant_ids": ["CANON-003"]
+        },
+        {
+            "id": "RET-004",
+            "category": "semantic",
+            "objective": "Safely transport a civilian through hostile territory.",
+            "required_skills": ["combat"],
+            "relevant_ids": ["CANON-001"]
+        },
+        {
+            "id": "RET-005",
+            "category": "semantic",
+            "objective": "Recover a missing teammate who voluntarily abandoned the village.",
+            "required_skills": ["strategy"],
+            "relevant_ids": ["CANON-002"]
+        },
+        {
+            "id": "RET-006",
+            "category": "semantic",
+            "objective": "Recover a captured regional leader and provide emergency treatment.",
+            "required_skills": ["medical"],
+            "relevant_ids": ["CANON-003"]
+        },
+        {
+            "id": "RET-007",
+            "category": "multi_relevant",
+            "objective": "Compare missions involving combat and strategic planning.",
+            "required_skills": ["combat", "strategy"],
+            "relevant_ids": [
+                "CANON-001",
+                "CANON-002",
+                "CANON-003"
+            ]
+        },
+        {
+            "id": "RET-008",
+            "category": "unanswerable",
+            "objective": "Repair an orbital communications satellite.",
+            "required_skills": ["aerospace"],
+            "relevant_ids": []
+        },
+        {
+            "id": "RET-009",
+            "category": "unanswerable",
+            "objective": "Diagnose a relational database replication outage.",
+            "required_skills": ["database administration"],
+            "relevant_ids": []
+        }
+    ],
+    "squad_cases": [
+        {
+            "id": "TASK-001",
+            "required_skills": ["medical", "stealth", "strategy"],
+            "canonical_skills": ["medical", "stealth", "strategy"],
+            "squad_size": 3,
+            "expected_size": 3,
+            "expected_valid": true,
+            "expected_missing": []
+        },
+        {
+            "id": "TASK-002",
+            "required_skills": ["medical support"],
+            "canonical_skills": ["medical"],
+            "squad_size": 1,
+            "expected_size": 1,
+            "expected_valid": true,
+            "expected_missing": []
+        },
+        {
+            "id": "TASK-003",
+            "required_skills": ["teleportation"],
+            "canonical_skills": ["teleportation"],
+            "squad_size": 3,
+            "expected_size": 3,
+            "expected_valid": false,
+            "expected_missing": ["teleportation"]
+        },
+        {
+            "id": "TASK-004",
+            "required_skills": ["medical"],
+            "canonical_skills": ["medical"],
+            "squad_size": 6,
+            "expected_size": 5,
+            "expected_valid": false,
+            "expected_missing": []
+        }
+    ]
+}

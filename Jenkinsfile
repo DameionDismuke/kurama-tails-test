@@ -5,7 +5,7 @@ pipeline {
     parameters {
         string(
             name: 'PYTHON_BIN',
-            defaultValue: 'python3.12',
+            defaultValue: '/opt/homebrew/bin/python3.12',
             description: 'Python executable on Jenkins agent'
         )
         booleanParam(

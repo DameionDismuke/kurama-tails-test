@@ -11,6 +11,7 @@ from urllib.request import Request, urlopen
 
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
+from .observability import record_model_usage
 
 from .config import OLLAMA_MODEL
 
@@ -66,6 +67,11 @@ def call_model(
     with urlopen(request, timeout=120) as response:
 
         result = json.load(response)
+
+    record_model_usage(
+        result,
+        OLLAMA_MODEL
+    )
 
     return result["message"]["content"]
 

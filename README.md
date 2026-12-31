@@ -16,3 +16,28 @@ A model-independent multi-agent AI system built with Google ADK, Ollama, Gemini 
 ![MCP](https://img.shields.io/badge/MCP-Enabled-8B5CF6)
 
 ![Architecture](https://img.shields.io/badge/Architecture-Multi--Agent-FF8C00)
+
+
+## Release Management
+
+KURAMA supports container-based continuous delivery using Jenkins, GitHub Actions and Docker.
+
+The release pipeline includes:
+
+- Host and container regression testing
+- Versioned Docker artifacts
+- Deterministic smoke testing
+- Live Ollama inference validation
+- Human-in-the-loop release approval
+- Git commit verification before promotion
+- Archived release manifests
+- Previous-image preservation and rollback support
+
+### First Validated Release
+
+- Date: December 31, 2026
+- Jenkins build: #6
+- Git commit: eccd4d4
+- Docker image ID: cec74e0531c6
+- Deployment environment: Local Docker Desktop on macOS ARM64
+- Release status: Successful

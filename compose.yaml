@@ -1,0 +1,22 @@
+name: kurama
+
+services:
+
+  kurama:
+
+    build:
+      context: .
+      dockerfile: Dockerfile
+
+    image: kurama:local
+
+    environment:
+      KURAMA_PROVIDER: ollama
+      GOOGLE_GENAI_USE_VERTEXAI: "FALSE"
+      OLLAMA_API_BASE: http://host.docker.internal:11434
+
+    volumes:
+      - kurama-data:/app/.adk
+
+volumes:
+  kurama-data:

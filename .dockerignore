@@ -1,0 +1,46 @@
+# Git
+.git
+.github
+
+# Credentials
+.env
+.env.*
+**/.env
+**/.env.*
+
+# Virtual environments
+.venv
+venv
+**/.venv
+
+# Python cache
+**/__pycache__
+**/*.pyc
+**/*.pyo
+
+# Application persistence
+.adk
+**/.adk
+**/*.db
+**/*.db-shm
+**/*.db-wal
+
+# Testing artifacts
+.pytest_cache
+.coverage
+htmlcov
+ci-results
+
+# Development files
+.vscode
+.idea
+**/.DS_Store
+**/*.log
+
+# Local models
+**/*.gguf
+
+# Original reference project
+support_agent
+run_agent.py
+adk-guide.md

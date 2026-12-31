@@ -1,6 +1,7 @@
 import argparse
 import json
 import math
+import sys
 
 from typing import Literal
 
@@ -14,6 +15,7 @@ from pydantic import (
 
 from .evaluation import RETRIEVERS
 from .knowledge_base import load_canonical_missions
+from .observability import Trace
 
 
 LEXICAL_THRESHOLD = 0.20
@@ -431,6 +433,7 @@ def empty_response(
     }
 
 
+
 def run_grounded(
     question: str,
     required_skills: list[str],
@@ -439,45 +442,103 @@ def run_grounded(
     k: int = 2,
     use_judge: bool = False,
     model=None,
-    retriever=None
+    retriever=None,
+    trace=None
 ) -> dict:
 
-    if mode not in RETRIEVERS:
+    if trace is None:
+        trace = Trace()
 
+    with trace.span(
+        "grounded_request",
+        retrieval_mode=mode,
+        retrieval_k=k,
+        judge_enabled=use_judge
+    ) as root:
+
+        result = _run_grounded(
+            question,
+            required_skills,
+            mode=mode,
+            k=k,
+            use_judge=use_judge,
+            model=model,
+            retriever=retriever,
+            trace=trace
+        )
+
+        root["outcome"] = result["status"]
+        root["reason"] = result.get("reason")
+        root["citation_count"] = len(
+            result.get("citations", [])
+        )
+
+        return result
+
+
+def _run_grounded(
+    question,
+    required_skills,
+    *,
+    mode,
+    k,
+    use_judge,
+    model,
+    retriever,
+    trace
+):
+
+    if mode not in RETRIEVERS:
         raise ValueError(
             "Unsupported retrieval mode."
         )
 
     if not question.strip():
-
         raise ValueError(
             "Question cannot be empty."
         )
 
     if not 1 <= k <= 3:
-
         raise ValueError(
             "K must be between 1 and 3."
         )
 
     if retriever is None:
-
         retriever = RETRIEVERS[mode]
 
-    records = retriever(
-        question,
-        required_skills,
-        limit=k
-    )
+    with trace.span(
+        "retrieval",
+        mode=mode
+    ) as attrs:
 
-    accepted = filter_evidence(
-        records,
-        mode
-    )
+        records = retriever(
+            question,
+            required_skills,
+            limit=k
+        )
 
-    evidence = trusted_evidence(
-        accepted
-    )
+        attrs["retrieved_count"] = len(records)
+
+    with trace.span(
+        "evidence_filtering"
+    ) as attrs:
+
+        accepted = filter_evidence(
+            records,
+            mode
+        )
+
+        evidence = trusted_evidence(
+            accepted
+        )
+
+        attrs["accepted_count"] = len(accepted)
+
+        attrs["rejected_count"] = (
+            len(records) - len(accepted)
+        )
+
+        attrs["accepted_ids"] = list(evidence)
 
     if not evidence:
 
@@ -487,21 +548,44 @@ def run_grounded(
         )
 
     if model is None:
-
         model = get_model()
 
     try:
 
-        draft = generate_draft(
-            question,
-            evidence,
-            model
-        )
+        with trace.span(
+            "llm_generation",
+            evidence_count=len(evidence)
+        ) as attrs:
 
-        claims = validate_claims(
-            draft,
-            evidence
-        )
+            draft = generate_draft(
+                question,
+                evidence,
+                model
+            )
+
+            attrs["draft_status"] = draft.status
+
+            attrs["claim_count"] = len(
+                draft.claims
+            )
+
+        with trace.span(
+            "citation_validation"
+        ) as attrs:
+
+            claims = validate_claims(
+                draft,
+                evidence
+            )
+
+            attrs["validated_claim_count"] = (
+                len(claims)
+            )
+
+            attrs["selected_ids"] = sorted({
+                claim["mission_id"]
+                for claim in claims
+            })
 
     except ValidationError:
 
@@ -530,11 +614,24 @@ def run_grounded(
 
         try:
 
-            judgment = judge_answer(
-                question,
-                claims,
-                model
-            )
+            with trace.span(
+                "llm_judge",
+                claim_count=len(claims)
+            ) as attrs:
+
+                judgment = judge_answer(
+                    question,
+                    claims,
+                    model
+                )
+
+                attrs["relevant"] = (
+                    judgment.relevant
+                )
+
+                attrs["sufficient"] = (
+                    judgment.sufficient
+                )
 
         except ValidationError:
 
@@ -559,25 +656,26 @@ def run_grounded(
 
             return result
 
-    # Trusted Python code renders the answer.
-    answer = "\n".join(
-        f"{claim['text']} "
-        f"[{claim['mission_id']}]"
-        for claim in claims
-    )
+    with trace.span("response_rendering"):
 
-    return {
-        "status": "answered",
-        "reason": None,
-        "answer": answer,
-        "citations": sorted({
-            claim["mission_id"]
+        answer = "\n".join(
+            f"{claim['text']} "
+            f"[{claim['mission_id']}]"
             for claim in claims
-        }),
-        "claims": claims,
-        "judge": verdict,
-        "retrieval_mode": mode
-    }
+        )
+
+        return {
+            "status": "answered",
+            "reason": None,
+            "answer": answer,
+            "citations": sorted({
+                claim["mission_id"]
+                for claim in claims
+            }),
+            "claims": claims,
+            "judge": verdict,
+            "retrieval_mode": mode
+        }
 
 
 def main():
@@ -619,22 +717,45 @@ def main():
         action="store_true"
     )
 
+    parser.add_argument(
+        "--trace",
+        action="store_true"
+    )
+
+
     args = parser.parse_args()
 
-    result = run_grounded(
-        args.question,
-        args.skills,
-        mode=args.mode,
-        k=args.k,
-        use_judge=args.judge
-    )
+    
+    trace = Trace()
 
-    print(
-        json.dumps(
-            result,
-            indent=2
+    try:
+
+        result = run_grounded(
+            args.question,
+            args.skills,
+            mode=args.mode,
+            k=args.k,
+            use_judge=args.judge,
+            trace=trace
         )
-    )
+
+        print(
+            json.dumps(
+                result,
+                indent=2
+            )
+        )
+
+    finally:
+
+        if args.trace:
+
+            path = trace.save()
+
+            print(
+                f"\nTRACE SAVED: {path}",
+                file=sys.stderr
+            )
 
 
 if __name__ == "__main__":
